@@ -2,6 +2,7 @@ import { chromium } from 'playwright';
 import { writeFileSync } from 'fs';
 
 const TARGET_URL = 'https://bet.hkjc.com/en/marksix/results';
+const MIN_DRAWS = 10;
 
 async function fetchMarkSix() {
   const browser = await chromium.launch({
@@ -47,6 +48,10 @@ async function fetchMarkSix() {
     const title = await page.title();
     console.log('Page title:', title);
 
+    // Known issue: the "30" option below never takes effect, so every file has
+    // the page's latest 20 draws. That is enough (a week has about 3 draws and
+    // the report merges every week's file), so the steps are left as they are:
+    // they are what currently produces a working results table.
     console.log('\nSetting Draw Number to 30...');
     
     const drawNumberRadio = await page.$('input[type="radio"].invCalFlexiBet-betline');
@@ -145,12 +150,17 @@ async function fetchMarkSix() {
       console.log('---');
     });
 
+    if (results.length < MIN_DRAWS) {
+      throw new Error(`expected at least ${MIN_DRAWS} draws, got ${results.length}; the page layout may have changed`);
+    }
+
     writeFileSync('marksix-results.json', JSON.stringify(results, null, 2));
     console.log('\nResults saved to marksix-results.json');
 
   } catch (error) {
     console.error('Error:', error.message);
-    await page.screenshot({ path: 'marksix-error.png' });
+    await page.screenshot({ path: 'marksix-error.png' }).catch(() => {});
+    process.exitCode = 1; // fail the workflow instead of finishing quietly
   } finally {
     await browser.close();
   }

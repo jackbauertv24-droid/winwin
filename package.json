@@ -1,27 +1,21 @@
 {
   "name": "winwin",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "1.5.0",
+  "description": "Weekly Mark Six results scraper and statistics report",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "scrape": "node fetch-marksix.mjs",
+    "test": "node test-results.mjs && node --test test/*.test.mjs",
+    "stats": "node build-report.mjs stats results tmp/stats.json tmp/facts.json"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/jackbauertv24-droid/winwin.git"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
-  "bugs": {
-    "url": "https://github.com/jackbauertv24-droid/winwin/issues"
-  },
-  "homepage": "https://github.com/jackbauertv24-droid/winwin#readme",
   "dependencies": {
-    "playwright": "^1.58.2",
-    "glob": "^13.0.6"
-  },
-  "devDependencies": {
-    "glob": "^13.0.6"
+    "playwright": "^1.58.2"
   }
 }

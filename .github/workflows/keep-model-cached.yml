@@ -1,0 +1,41 @@
+name: Keep model cached
+
+# GitHub deletes a cache entry after 7 days without use, and the report runs
+# every 7 days. Reading the cache every few days keeps the model stored, so
+# Sunday runs don't need to download 2.84 GB. If it was deleted anyway, this
+# downloads it again; the Sunday run can also download it itself.
+
+on:
+  schedule:
+    - cron: '30 3 */4 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MODEL_DIR: models
+  MODEL_FILE: gemma-4-E2B-it-Q4_0.gguf
+  MODEL_SHA256: 8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52
+
+jobs:
+  touch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Restore model from cache
+        id: model-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.MODEL_DIR }}
+          key: model-${{ env.MODEL_SHA256 }}
+      - name: Download model if missing
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        run: scripts/fetch-model.sh
+      - name: Save model to cache
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.MODEL_DIR }}
+          key: model-${{ env.MODEL_SHA256 }}

@@ -1,5 +1,5 @@
 import { readFileSync } from 'fs';
-import { globSync } from 'glob';
+import { readdirSync } from 'fs';
 import { strict as assert } from 'assert';
 
 const RESULTS_DIR = 'results';
@@ -13,7 +13,9 @@ function loadLatestResults() {
     return { data: JSON.parse(content), file: filePath };
   }
   
-  const files = globSync(`${RESULTS_DIR}/marksix-*.json`);
+  const files = readdirSync(RESULTS_DIR)
+    .filter((f) => /^marksix-.*\.json$/.test(f))
+    .map((f) => `${RESULTS_DIR}/${f}`);
   if (files.length === 0) {
     throw new Error('No result files found');
   }
@@ -162,4 +164,5 @@ function runTests() {
   return failed === 0;
 }
 
-runTests();
+// A failed check must fail the job, not just print a cross.
+process.exitCode = runTests() ? 0 : 1;

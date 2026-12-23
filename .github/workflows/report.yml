@@ -1,0 +1,95 @@
+name: Build weekly report
+
+# Code computes every figure. A small open model (Gemma 4 E2B, Apache 2.0)
+# runs on this runner's CPU and writes commentary from those figures; no
+# account or API key is used. If the model step fails or its text fails the
+# checks, the report is still published, without commentary.
+
+on:
+  workflow_call:
+    outputs:
+      commentary:
+        description: ok or skipped
+        value: ${{ jobs.report.outputs.commentary }}
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  MODEL_DIR: models
+  MODEL_FILE: gemma-4-E2B-it-Q4_0.gguf
+  MODEL_SHA256: 8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      commentary: ${{ steps.build.outputs.commentary }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }} # pick up the results the scrape job just pushed
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Compute statistics
+        run: node build-report.mjs stats results tmp/stats.json tmp/facts.json
+
+      - name: Restore model from cache
+        id: model-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.MODEL_DIR }}
+          key: model-${{ env.MODEL_SHA256 }}
+
+      - name: Download model if not cached
+        id: model
+        continue-on-error: true
+        run: scripts/fetch-model.sh
+
+      - name: Save model to cache
+        if: steps.model-cache.outputs.cache-hit != 'true' && steps.model.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.MODEL_DIR }}
+          key: model-${{ env.MODEL_SHA256 }}
+
+      - uses: actions/setup-python@v6
+        if: steps.model.outcome == 'success'
+        with:
+          python-version: '3.12'
+          cache: pip # keeps the built llama.cpp wheel, so it only builds once
+          cache-dependency-path: scripts/requirements.txt
+
+      - name: Write commentary
+        if: steps.model.outcome == 'success'
+        continue-on-error: true
+        env:
+          CMAKE_ARGS: -DGGML_NATIVE=OFF
+        run: |
+          pip install -r scripts/requirements.txt
+          for seed in 1 2; do
+            if timeout 600 python scripts/commentary.py "$MODEL_DIR/$MODEL_FILE" tmp/facts.json prompts/commentary.md tmp/commentary.md "$seed" \
+               && node scripts/check-commentary.mjs tmp/stats.json tmp/commentary.md; then
+              exit 0
+            fi
+            rm -f tmp/commentary.md
+          done
+          exit 1
+
+      - name: Build report
+        id: build
+        run: node build-report.mjs report tmp/stats.json "analysis/marksix-analysis-$(date -u +%Y-%m-%d-%H%M%S).md" tmp/commentary.md
+
+      - name: Commit report
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add analysis/
+          git commit -m "Add weekly report - $(date -u +%Y-%m-%d)"
+          git pull --rebase
+          git push

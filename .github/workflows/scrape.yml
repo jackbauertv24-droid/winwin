@@ -1,4 +1,8 @@
-name: Scrape Mark Six Results
+name: Weekly Mark Six report
+
+# Sunday chain: scrape -> validate -> commit results -> report -> alert.
+# Every step runs in this one workflow, so any failure shows on the Sunday
+# run and opens (or updates) an issue.
 
 on:
   schedule:
@@ -7,62 +11,71 @@ on:
 
 permissions:
   contents: write
-  actions: write
+  issues: write
+
+concurrency:
+  group: weekly-report
+  cancel-in-progress: false
 
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    
+    timeout-minutes: 20
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
+          cache: npm
 
       - name: Install dependencies
-        run: |
-          npm config set registry https://registry.npmjs.org
-          npm install
+        run: npm ci
 
-      - name: Install Playwright browsers
-        run: npx playwright install chromium
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
 
       - name: Run scraper
         run: node fetch-marksix.mjs
 
-      - name: Timestamp results
-        run: |
-          TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          DATETIME=$(date -u +"%Y-%m-%d-%H%M%S")
-          
-          mkdir -p results
-          
-          if [ -f marksix-results.json ]; then
-            mv marksix-results.json "results/marksix-${DATETIME}.json"
-            
-            echo "{\"scrapedAt\": \"${TIMESTAMP}\", \"file\": \"marksix-${DATETIME}.json\"}" >> results/history.jsonl
-            
-            echo "SCRAPE_TIME=${TIMESTAMP}" >> $GITHUB_ENV
-            echo "SCRAPE_DATETIME=${DATETIME}" >> $GITHUB_ENV
-          fi
+      - name: Validate before saving
+        run: node test-results.mjs ./marksix-results.json
 
-      - name: Commit and push results
+      - name: Save and commit results
         run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          
+          DATETIME=$(date -u +"%Y-%m-%d-%H%M%S")
+          mv marksix-results.json "results/marksix-${DATETIME}.json"
+          echo "{\"scrapedAt\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"file\": \"marksix-${DATETIME}.json\"}" >> results/history.jsonl
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
           git add results/
-          git diff --quiet && git diff --staged --quiet || git commit -m "Update Mark Six results - ${SCRAPE_DATETIME}"
-          
+          git commit -m "Update Mark Six results - ${DATETIME}"
           git push
 
-      - name: Trigger test workflow
-        if: env.SCRAPE_DATETIME
+  report:
+    needs: scrape
+    uses: ./.github/workflows/report.yml
+
+  alert:
+    needs: [scrape, report]
+    if: always() && (needs.scrape.result != 'success' || needs.report.result != 'success' || needs.report.outputs.commentary != 'ok')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open or update the problem issue
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SCRAPE: ${{ needs.scrape.result }}
+          REPORT: ${{ needs.report.result }}
+          COMMENTARY: ${{ needs.report.outputs.commentary }}
         run: |
-          gh workflow run test.yml -f result_file="marksix-${SCRAPE_DATETIME}.json"
-          echo "Test workflow triggered for marksix-${SCRAPE_DATETIME}.json"
+          title="Weekly Mark Six report needs attention"
+          body=$(printf 'Run: %s\n\n- Scrape and validation: %s\n- Report: %s\n- Commentary: %s\n' \
+            "$RUN_URL" "$SCRAPE" "$REPORT" "${COMMENTARY:-not reached}")
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
