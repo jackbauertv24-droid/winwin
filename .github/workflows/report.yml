@@ -3,17 +3,11 @@ name: Build weekly report
 # Code computes every figure. A small open model (Gemma 4 E2B, Apache 2.0)
 # runs on this runner's CPU and writes commentary from those figures; no
 # account or API key is used. If the model step fails or its text fails the
-# checks, the report is still published, without commentary.
+# checks, the report is still published, without commentary, and then the run
+# is marked failed so the problem gets noticed.
 
 on:
   workflow_call:
-    outputs:
-      commentary:
-        description: ok or skipped
-        value: ${{ jobs.report.outputs.commentary }}
-      conflicts:
-        description: draws that results files disagree on, empty if none
-        value: ${{ jobs.report.outputs.conflicts }}
   workflow_dispatch:
 
 permissions:
@@ -28,9 +22,6 @@ jobs:
   report:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    outputs:
-      commentary: ${{ steps.build.outputs.commentary }}
-      conflicts: ${{ steps.build.outputs.conflicts }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -97,3 +88,19 @@ jobs:
           git commit -m "Add weekly report - $(date -u +%Y-%m-%d)"
           git pull --rebase
           git push
+
+      - name: Fail the run if the report needs attention
+        env:
+          COMMENTARY: ${{ steps.build.outputs.commentary }}
+          CONFLICTS: ${{ steps.build.outputs.conflicts }}
+        run: |
+          status=0
+          if [ "$COMMENTARY" != ok ]; then
+            echo "::error::The report was published without commentary; see the model steps above."
+            status=1
+          fi
+          if [ -n "$CONFLICTS" ]; then
+            echo "::error::The report was published, but results files disagree on draws: $CONFLICTS"
+            status=1
+          fi
+          exit $status

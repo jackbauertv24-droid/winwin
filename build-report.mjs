@@ -69,7 +69,7 @@ if (process.argv[1]?.endsWith('build-report.mjs')) {
     const { draws, conflicts } = loadResults(resultsDir);
     const covered = lastTwelveMonths(draws);
     const inWindow = new Set(covered.map((d) => d.drawId));
-    // Conflicts drop out of the report (and the alert) with the draws themselves.
+    // Conflicts drop out of the report with the draws themselves.
     const stats = { ...computeStats(covered), conflicts: conflicts.filter((id) => inWindow.has(id)) };
     if (stats.conflicts.length) console.log(`::warning::results files disagree on draws: ${stats.conflicts.join(', ')}`);
     write(statsOut, JSON.stringify(stats, null, 2) + '\n');
