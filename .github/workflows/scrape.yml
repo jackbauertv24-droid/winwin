@@ -1,8 +1,8 @@
 name: Weekly Mark Six report
 
-# Sunday chain: scrape -> validate -> commit results -> report -> alert.
-# Every step runs in this one workflow, so any failure shows on the Sunday
-# run and opens (or updates) an issue.
+# Sunday chain: scrape -> validate -> commit results -> report.
+# Every step runs in this one workflow, so any failure fails the Sunday
+# run and GitHub sends its usual failed-run email.
 
 on:
   schedule:
@@ -11,7 +11,6 @@ on:
 
 permissions:
   contents: write
-  issues: write
 
 concurrency:
   group: weekly-report
@@ -55,28 +54,3 @@ jobs:
   report:
     needs: scrape
     uses: ./.github/workflows/report.yml
-
-  alert:
-    needs: [scrape, report]
-    if: always() && (needs.scrape.result != 'success' || needs.report.result != 'success' || needs.report.outputs.commentary != 'ok' || needs.report.outputs.conflicts != '')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Open or update the problem issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SCRAPE: ${{ needs.scrape.result }}
-          REPORT: ${{ needs.report.result }}
-          COMMENTARY: ${{ needs.report.outputs.commentary }}
-          CONFLICTS: ${{ needs.report.outputs.conflicts }}
-        run: |
-          title="Weekly Mark Six report needs attention"
-          body=$(printf 'Run: %s\n\n- Scrape and validation: %s\n- Report: %s\n- Commentary: %s\n- Draws with conflicting data: %s\n' \
-            "$RUN_URL" "$SCRAPE" "$REPORT" "${COMMENTARY:-not reached}" "${CONFLICTS:-none}")
-          number=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
-          if [ -n "$number" ]; then
-            gh issue comment "$number" --body "$body"
-          else
-            gh issue create --title "$title" --body "$body"
-          fi
