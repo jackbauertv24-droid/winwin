@@ -58,7 +58,7 @@ jobs:
 
   alert:
     needs: [scrape, report]
-    if: always() && (needs.scrape.result != 'success' || needs.report.result != 'success' || needs.report.outputs.commentary != 'ok')
+    if: always() && (needs.scrape.result != 'success' || needs.report.result != 'success' || needs.report.outputs.commentary != 'ok' || needs.report.outputs.conflicts != '')
     runs-on: ubuntu-latest
     steps:
       - name: Open or update the problem issue
@@ -69,10 +69,11 @@ jobs:
           SCRAPE: ${{ needs.scrape.result }}
           REPORT: ${{ needs.report.result }}
           COMMENTARY: ${{ needs.report.outputs.commentary }}
+          CONFLICTS: ${{ needs.report.outputs.conflicts }}
         run: |
           title="Weekly Mark Six report needs attention"
-          body=$(printf 'Run: %s\n\n- Scrape and validation: %s\n- Report: %s\n- Commentary: %s\n' \
-            "$RUN_URL" "$SCRAPE" "$REPORT" "${COMMENTARY:-not reached}")
+          body=$(printf 'Run: %s\n\n- Scrape and validation: %s\n- Report: %s\n- Commentary: %s\n- Draws with conflicting data: %s\n' \
+            "$RUN_URL" "$SCRAPE" "$REPORT" "${COMMENTARY:-not reached}" "${CONFLICTS:-none}")
           number=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then
             gh issue comment "$number" --body "$body"

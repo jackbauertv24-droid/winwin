@@ -11,6 +11,9 @@ on:
       commentary:
         description: ok or skipped
         value: ${{ jobs.report.outputs.commentary }}
+      conflicts:
+        description: draws that results files disagree on, empty if none
+        value: ${{ jobs.report.outputs.conflicts }}
   workflow_dispatch:
 
 permissions:
@@ -27,6 +30,7 @@ jobs:
     timeout-minutes: 40
     outputs:
       commentary: ${{ steps.build.outputs.commentary }}
+      conflicts: ${{ steps.build.outputs.conflicts }}
     steps:
       - uses: actions/checkout@v7
         with:

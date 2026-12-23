@@ -5,7 +5,7 @@
 //   node build-report.mjs report STATS_JSON OUT_MD [COMMENTARY_MD]
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { loadDraws, computeStats } from './lib/stats.mjs';
+import { loadResults, lastTwelveMonths, computeStats } from './lib/stats.mjs';
 import { factsForModel } from './lib/facts.mjs';
 import { checkCommentary } from './lib/check-commentary.mjs';
 
@@ -16,8 +16,10 @@ export function renderReport(s, commentary, generatedAt = new Date().toISOString
   return `# Mark Six Lottery Analysis
 
 **Generated:** ${generatedAt.replace(/\.\d+Z$/, 'Z')}
-**Draws covered:** ${s.drawCount} (${s.firstDraw.id} on ${s.firstDraw.date} to ${s.lastDraw.id} on ${s.lastDraw.date})
-
+**Draws covered:** ${s.drawCount} (${s.firstDraw.id} on ${s.firstDraw.date} to ${s.lastDraw.id} on ${s.lastDraw.date}), last 12 months
+${s.conflicts?.length ? `
+> **Check the data:** results files disagree on ${s.conflicts.length === 1 ? 'draw' : 'draws'} ${s.conflicts.join(', ')}. The newest file was used.
+` : ''}
 ## Most drawn numbers
 
 | Number | Times drawn |
@@ -53,7 +55,7 @@ ${list(s.mostDrawnExtra)}
 ## Commentary
 
 ${commentary
-    ? `${commentary.trim()}\n\n*Written by a small local model from the figures above; every number in it was checked against them.*`
+    ? `${commentary.trim()}\n\n*Written by a small local model from the figures above; automatic checks limit which ball numbers it may mention, but the wording may contain mistakes. If it disagrees with the tables, trust the tables.*`
     : '*No commentary this week: the model step did not produce text that passed its checks. The figures above are unaffected.*'}
 
 *Lottery draws are random. These figures describe past draws only and say nothing about future ones.*
@@ -64,7 +66,12 @@ if (process.argv[1]?.endsWith('build-report.mjs')) {
   const [mode, ...args] = process.argv.slice(2);
   if (mode === 'stats') {
     const [resultsDir, statsOut, factsOut] = args;
-    const stats = computeStats(loadDraws(resultsDir));
+    const { draws, conflicts } = loadResults(resultsDir);
+    const covered = lastTwelveMonths(draws);
+    const inWindow = new Set(covered.map((d) => d.drawId));
+    // Conflicts drop out of the report (and the alert) with the draws themselves.
+    const stats = { ...computeStats(covered), conflicts: conflicts.filter((id) => inWindow.has(id)) };
+    if (stats.conflicts.length) console.log(`::warning::results files disagree on draws: ${stats.conflicts.join(', ')}`);
     write(statsOut, JSON.stringify(stats, null, 2) + '\n');
     write(factsOut, JSON.stringify(factsForModel(stats), null, 2) + '\n');
     console.log(`stats for ${stats.drawCount} draws, ${stats.firstDraw.id} to ${stats.lastDraw.id}`);
@@ -80,7 +87,7 @@ if (process.argv[1]?.endsWith('build-report.mjs')) {
     }
     write(outPath, renderReport(stats, commentary));
     console.log(`wrote ${outPath} (${commentary ? 'with' : 'without'} commentary)`);
-    if (process.env.GITHUB_OUTPUT) writeFileSync(process.env.GITHUB_OUTPUT, `commentary=${commentary ? 'ok' : 'skipped'}\n`, { flag: 'a' });
+    if (process.env.GITHUB_OUTPUT) writeFileSync(process.env.GITHUB_OUTPUT, `commentary=${commentary ? 'ok' : 'skipped'}\nconflicts=${(stats.conflicts ?? []).join(', ')}\n`, { flag: 'a' });
   } else {
     console.error('usage: node build-report.mjs stats|report ...');
     process.exitCode = 2;
